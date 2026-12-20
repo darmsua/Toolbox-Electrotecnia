@@ -1,0 +1,18 @@
+Toolbox Electrotecnia · versión 1.5
+===================================
+Abre index.html con un navegador (Chrome, Edge o Firefox). Funciona sin conexión a Internet.
+
+- ct.html  Centros de Transformación
+- bt.html  Unifilares BT · Vivienda
+- ed.html  Unifilares BT · Edificios
+- in.html  Unifilares BT · Industria
+- vendor/  Tipografía Barlow (SIL Open Font License 1.1) y jsPDF 2.5.1 (licencia MIT)
+
+Cada aplicación guarda el trabajo en el navegador del equipo. Para entregarlo o
+cambiar de equipo, usa Menú > Exportar (JSON) y Menú > Importar.
+
+Inspirador: David Alberto de Armas Suárez (conecta3@hotmail.com)
+Propulsada por Claude.ai · boosted by Claude.ai
+Licencia: Creative Commons Atribución 4.0 Internacional (CC BY 4.0)
+Repositorio: https://github.com/darmsua/Toolbox-Electrotecnia
+En línea: https://darmsua.github.io/Toolbox-Electrotecnia/
