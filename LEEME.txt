@@ -1,4 +1,4 @@
-Toolbox Electrotecnia · versión 1.6
+Toolbox Electrotecnia · versión 1.7
 ===================================
 Abre index.html con un navegador (Chrome, Edge o Firefox). Funciona sin conexión a Internet.
 

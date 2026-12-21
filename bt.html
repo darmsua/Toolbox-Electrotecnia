@@ -649,6 +649,11 @@ function refDI(){ const [P, iga] = tierOf(S.v.pot), I = P/U, L = +S.v.ldi||0; le
   for(const s of SEC){ if(s < 6) continue; if(izOf(s) >= I && du(L,I,s) <= dlim()){ smin = s; break; } }
   return {P, I, iga, L, smin}; }
 const PIAN = [6,10,16,20,25,32,40];
+// PIA alternativo cuando Ib supera el de la tabla: el calibre normalizado inmediato superior a Ib, si la sección (la de los cálculos o la mínima) lo admite
+function piaAlt(c){ const R = ref(c); if(!(R.I > R.In)) return {alt:null};
+  const alt = PIAN.find(x => x >= R.I); if(!alt) return {alt:null};
+  const sc = num((S.res[c.id]||{}).s), s = SEC.includes(sc) ? sc : SEC.find(x => x >= R.t.s && izOf(x) >= alt && du(R.L, alt, x) <= 3) || null;
+  return {alt, I:R.I, s, ok: !!s && s >= R.t.s && izOf(s) >= alt}; }
 const near = (a, b, rel, abs) => Math.abs(a-b) <= Math.max(abs, Math.abs(b)*rel);
 
 function checkRow(key){
@@ -720,7 +725,15 @@ function validate(){
   if(!S.ids.length) add('err', 'Sin interruptor diferencial', 'Todos los circuitos deben estar protegidos por un interruptor diferencial de 30 mA como máximo.');
   const G = igaOf(), iga = G.in;
   if(G.in !== tier[1]) add('err', 'IGA de '+G.in+' A', 'Para '+f0(tier[0])+' W corresponde un interruptor general de '+tier[1]+' A.', ['IGA']);
-  for(const c of S.circ){ const B = brkOf(c), sp = spec(c); if(B.in !== sp.pia) add('err', lbl(c)+': PIA de '+B.in+' A', (tabMod(c) ? 'La tabla 1 de este circuito fija ' : 'La ITC-BT-25 fija ')+sp.pia+' A para '+lbl(c)+'.', [c.id]); }
+  for(const c of S.circ){ const B = brkOf(c), sp = spec(c), A = piaAlt(c), fija = (tabMod(c) ? 'La tabla 1 de este circuito fija ' : 'La ITC-BT-25 fija ')+sp.pia+' A para '+lbl(c);
+    if(A.alt && B.in===A.alt){ if(A.ok) add('info', lbl(c)+': PIA de '+B.in+' A por Ib ≤ In ≤ Iz', fija+', pero la intensidad prevista Ib = '+fx(A.I)+' A la supera. Se acepta '+A.alt+' A porque la sección de '+fx(A.s,1)+' mm² lo admite (Iz = '+fx(izOf(A.s))+' A).', [c.id]);
+      else add('err', lbl(c)+': PIA de '+B.in+' A', fija+'. Con Ib = '+fx(A.I)+' A también valdría '+A.alt+' A, pero la sección '+(A.s ? 'de '+fx(A.s,1)+' mm² no lo admite (Iz = '+fx(izOf(A.s))+' A)' : 'calculada no es válida')+'.', [c.id]); }
+    else if(B.in !== sp.pia) add('err', lbl(c)+': PIA de '+B.in+' A', fija+(A.alt ? ' (o '+A.alt+' A por el criterio Ib ≤ In ≤ Iz, si la sección lo admite).' : '.'), [c.id]);
+    else if(A.alt) add('info', lbl(c)+': la intensidad prevista supera el PIA de la tabla', 'Ib = '+fx(A.I)+' A es mayor que los '+sp.pia+' A que fija la ITC-BT-25. El PIA de '+sp.pia+' A es el de la norma; también sería correcto '+A.alt+' A si la sección lo admite (Ib ≤ In ≤ Iz).', [c.id]); }
+  // ---- Coherencia entre los cálculos y el esquema
+  { const rd = S.res.DI || {}, gi = num(rd.iga); if(String(rd.iga??'').trim()!=='' && gi !== G.in) add('warn', 'IGA: el esquema no coincide con los cálculos', 'En el esquema el IGA es de '+G.in+' A y en el cuadro de cálculos has puesto '+fx(gi,0)+' A. Corrige el que esté mal.', ['IGA']); }
+  for(const c of S.circ){ const rr = S.res[c.id] || {}, pc = num(rr.pia), B = brkOf(c);
+    if(String(rr.pia??'').trim()!=='' && pc !== B.in) add('warn', lbl(c)+': el PIA del esquema no coincide con los cálculos', 'En el esquema el PIA es de '+B.in+' A y en el cuadro de cálculos has puesto '+fx(pc,0)+' A. Corrige el que esté mal.', [c.id]); }
   for(const d of S.ids){ const n = S.circ.filter(c=>c.idd===d.id).length, k = S.ids.indexOf(d)+1;
     if(n > 5) add('err', 'El diferencial ID'+k+' protege '+n+' circuitos', 'Hay que poner al menos un interruptor diferencial por cada cinco circuitos instalados (ITC-BT-25, 2.3).', S.circ.filter(c=>c.idd===d.id).map(c=>c.id).concat(d.id));
     const kids = S.ids.filter(x=>x.par===d.id);
