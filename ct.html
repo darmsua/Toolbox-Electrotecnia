@@ -498,17 +498,18 @@ function graph(withFaults=true){
       case 'trafo': case 'aux': w(L,R);
         if(c.type==='trafo' && o.prot==='ia'){ sw(L,n('A'),n('s')); sw(n('A'),n('B'),n('ia')); } else { sw(L,n('A'),n('is')); fu(n('A'),n('B'),id); }
         if(o.spt) sw(n('B'),'E',n('spt')); E.push({a:n('B'),b:n('C'),k:'tr'}); sw(n('C'),n('D'),n('bt'));
-        if(c.type==='trafo' && o.grupo){ sw(n('D'),n('G'),n('gen')); src.push(n('G')); } break;
+        if(c.type==='trafo' && o.grupo){ sw(n('D'),n('G'),n('gen')); src.push(n('G')); } if(retOn(id)) src.push(n('D')); break;
       case 'motor': w(L,R); sw(L,n('A'),n('km')); if(o.fus) fu(n('A'),n('B'),id); else w(n('A'),n('B')); if(o.spt) sw(n('B'),'E',n('spt')); break;
       case 'secc': sw(L,R,n('s')); break;
       case 'apoyo': w(L,R); w(L,n('L')); feed(n('L'),id); sw(n('L'),n('A'),n('xs')); fu(n('A'),n('B'),id); if(o.spt) sw(n('A'),'E',n('spt'));
-        E.push({a:n('B'),b:n('C'),k:'tr'}); sw(n('C'),n('D'),n('bt')); break;
+        E.push({a:n('B'),b:n('C'),k:'tr'}); sw(n('C'),n('D'),n('bt')); if(retOn(id)) src.push(n('D')); break;
       case 'remonte': w(L,R); if(o.is) sw(L,n('K'),n('is')); else w(L,n('K')); if(o.spt) sw(n('K'),'E',n('spt')); break;
     }
   });
   if(withFaults) for(const f of sim.faults) if(f.node && (f.kind!=='masa' || sim.link.p)) E.push({a:f.node, b:'E', k:'fault', f});
   return {E, src};
 }
+const retOn = id => sim.faults.some(f => f.kind==='retorno' && f.cell===id);
 const closed = e => e.k==='w'||e.k==='tr'||e.k==='fault' ? true : e.k==='fu' ? sim.fuse[e.cell]!==true : !!(sim.dev[e.dev] && sim.dev[e.dev].closed);
 function uf(E, skip){
   const p = {}; const f = x => (p[x]===undefined ? (p[x]=x) : p[x]===x ? x : (p[x]=f(p[x])));
@@ -614,16 +615,18 @@ function operate(id, remote, want){
   if(d.k==='S' && loadsLive()!==before){ d.closed = !closing; addLog('err','Maniobra en carga: un seccionador no puede '+(closing?'cerrar':'abrir')+' con corriente. Usa antes un aparato de corte (interruptor).'); return; }
   addLog('ok', (d.k==='GEN' ? (closing?'Arrancar y acoplar ':'Desacoplar y parar ') : pat ? (closing?'Colocar el ':'Retirar el ') : closing ? 'Cerrar ' : 'Abrir ')+who+'.', true);
   if(pre){
-    if(pre.live) addLog('err','¡Spt cerrado con tensión! Cortocircuito franco a tierra. Faltaba verificar la ausencia de tensión (regla 3).');
+    const btd = isLoad(cell) && sim.dev[d.cell+':bt'], btOn = btd && btd.closed;
+    if(pre.live) addLog('err','¡Spt cerrado con tensión! Cortocircuito franco a tierra. '+(btOn && retOn(d.cell) ? 'La tensión llega desde la red de BT a través del trafo (retorno): había que abrir y bloquear el interruptor de BT (reglas 1 y 2).' : 'Faltaba verificar la ausencia de tensión (regla 3).'));
     else{
       const {E, f, r, nodes} = pre.c, free = [];
       for(const e of E){ if(e.dev===id || e.k!=='sw' || closed(e)) continue;
         if((f(e.a)===r) !== (f(e.b)===r) && !sim.dev[e.dev].locked) free.push('el '+KN[sim.dev[e.dev].k]+' de '+nm[sim.dev[e.dev].cell]); }
       for(const x of nodes) if(x.startsWith('F:') && !sim.feed[x.slice(2)].locked) free.push(feedName(x.slice(2))+' (pide el descargo a la distribuidora)');
       const ver = sim.lastVer && [...nodes].some(x=>sim.lastVer.has(x));
+      if(btOn) addLog('err','Regla 1: no has abierto el interruptor de BT de '+nm[d.cell]+'. La red de BT puede realimentar el trafo (generación de un abonado, grupo o red mallada) y elevar la tensión al lado de MT: si aparece tensión de retorno, el Spt provoca un cortocircuito.');
       if(free.length) addLog('warn','Regla 2: no has bloqueado '+free.join(', ')+'. Alguien podría volver a dar tensión.');
       if(!ver) addLog('warn','Regla 3: no has verificado la ausencia de tensión antes de poner a tierra.');
-      if(!free.length && ver) addLog('info','Puesta a tierra correcta: desconectado, bloqueado y verificado antes de cerrar el Spt.');
+      if(!free.length && ver && !btOn) addLog('info','Puesta a tierra correcta: desconectado, bloqueado y verificado antes de cerrar el Spt.');
     }
   }
   sim.lastVer = null;
@@ -674,7 +677,8 @@ const FT = {
   temp:    {n:'Sobretemperatura del trafo', ok:c=>c.type==='trafo'||c.type==='aux'},
   red:     {n:'Falta de tensión en la red', ok:c=>c.type==='linea'||c.type==='conm'},
   masa:    {n:'Defecto a masa (fase–envolvente o cuba)', ok:c=>['linea','trafo','aux','motor','pg','inter'].includes(c.type)},
-  sobrecarga: {n:'Sobrecarga del trafo (140 %)', ok:c=>c.type==='trafo'}
+  sobrecarga: {n:'Sobrecarga del trafo (140 %)', ok:c=>c.type==='trafo'},
+  retorno: {n:'Tensión de retorno por la red de BT', ok:c=>['trafo','aux','apoyo'].includes(c.type)}
 };
 function inject(kind, cid){
   const c = S.cells.find(x=>x.id===cid), nm = names(); if(!c || !FT[kind].ok(c)) return;
@@ -687,6 +691,7 @@ function inject(kind, cid){
     if(c.type==='trafo' && c.o.fus==='asoc'){ sim.fuse[cid]='one'; tell('Avería: funde un fusible de '+nm[cid]+'. Con fusibles asociados, el trafo queda alimentado a dos fases.'); }
     else { sim.fuse[cid]=true; const br = breakerOf(c); if(br) br.closed=false; tell('Avería: funde un fusible de '+nm[cid]+'; el percutor abre el '+KN[br.k]+'.'); }
   }
+  if(kind==='retorno'){ if(sim.faults.some(x=>x.kind==='retorno' && x.cell===cid)){ sim.fseq--; return; } tell('Avería: aparece tensión de retorno por la red de BT de '+nm[cid]+' (generación de un abonado o red de BT mallada con otro centro).'); }
   if(kind==='gas'){ sim.gas[cid]=true; tell('Avería: pérdida de presión de gas en '+nm[cid]+' (manómetro en zona roja).'); }
   if(kind==='temp'){ sim.temp[cid]=true; tell('Avería: ventilación obstruida en '+nm[cid]+'; el trafo se calienta más con la misma carga. Pon en marcha la simulación de la imagen térmica.'); }
   if(kind==='sobrecarga'){ sim.th[cid].load = 140; tell('Avería: la carga del trafo de '+nm[cid]+' sube al 140 %. Pon en marcha la simulación de la imagen térmica.'); draw(); return; }
@@ -771,6 +776,8 @@ function checkOT(){
   const nm = names(), s2 = solve(false), spt = sim.dev[c.id+':spt'], br = breakerOf(c), wn = workNode(c), r = [];
   const verified = sim.log.some(l => l.msg.startsWith('Verificar ausencia de tensión en '+nm[c.id]));
   const danger = sim.log.some(l => l.msg.startsWith('¡Spt cerrado con tensión'));
+  const hasBT = isLoad(c) && !!sim.dev[c.id+':bt'], bt1 = sim.log.some(l => l.msg.startsWith('Regla 1: no has abierto el interruptor de BT de '+nm[c.id]) || (l.msg.startsWith('¡Spt cerrado con tensión') && l.msg.includes('retorno')));
+  const btRow = () => { if(hasBT) r.push([!bt1, 'Se abrió el interruptor de BT antes de poner a tierra (regla 1: posibles retornos por la red de BT).']); };
   const boundaryLocked = () => { const {E, f, r: rt, nodes} = comp(wn, c.id+':spt'); const free = [];
     for(const e of E){ if(e.k!=='sw' || e.dev===c.id+':spt' || closed(e)) continue; if((f(e.a)===rt) !== (f(e.b)===rt) && !sim.dev[e.dev].locked) free.push(KN[sim.dev[e.dev].k]+' de '+nm[sim.dev[e.dev].cell]); }
     for(const x of nodes) if(x.startsWith('F:') && !sim.feed[x.slice(2)].locked) free.push(feedName(x.slice(2)));
@@ -778,13 +785,13 @@ function checkOT(){
   if(ot.kind==='descargo'){
     r.push([s2.state(wn)!=='live', 'La salida de la celda '+codes()[c.id]+' está sin tensión.']);
     const free = boundaryLocked(); r.push([!free.length, free.length ? 'Falta bloquear: '+free.join(', ')+'.' : 'Todos los puntos de corte están bloqueados (regla 2).']);
-    r.push([verified, 'Se ha verificado la ausencia de tensión en la celda (regla 3).']);
+    btRow(); r.push([verified, 'Se ha verificado la ausencia de tensión en la celda (regla 3).']);
     r.push([!!(spt && spt.closed), 'El Spt de la celda está cerrado (regla 4).']);
   }
   if(ot.kind==='fusibles'){
     r.push([!sim.fuse[c.id], 'Fusibles sustituidos.']);
     r.push([sim.log.some(l=>l.msg.startsWith('Sustituir los tres fusibles de '+nm[c.id])), 'La sustitución se hizo con la celda aislada y a tierra.']);
-    r.push([verified, 'Se verificó la ausencia de tensión antes de poner a tierra.']);
+    btRow(); r.push([verified, 'Se verificó la ausencia de tensión antes de poner a tierra.']);
     r.push([!!(spt && !spt.closed), 'El Spt se ha vuelto a abrir.']);
     r.push([!!(br && br.closed) && s2.state(c.id+':B')==='live', 'Servicio repuesto: la salida vuelve a tener tensión.']);
     r.push([!devices(c).some(([d])=>sim.dev[d].locked), 'Se han retirado candados y carteles.']);

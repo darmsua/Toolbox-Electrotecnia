@@ -648,6 +648,7 @@ function ref(c){ const t = spec(c), n = t.fixed ? 1 : (+c.o.n||0), P = n*t.pa*t.
 function refDI(){ const [P, iga] = tierOf(S.v.pot), I = P/U, L = +S.v.ldi||0; let smin = null;
   for(const s of SEC){ if(s < 6) continue; if(izOf(s) >= I && du(L,I,s) <= dlim()){ smin = s; break; } }
   return {P, I, iga, L, smin}; }
+const PIAN = [6,10,16,20,25,32,40];
 const near = (a, b, rel, abs) => Math.abs(a-b) <= Math.max(abs, Math.abs(b)*rel);
 
 function checkRow(key){
@@ -669,13 +670,17 @@ function checkRow(key){
   const p = num(r.p), i = num(r.i), g = num(r.pia), s = num(r.s), iz = num(r.iz), d = num(r.du);
   say('p', near(p, R.P, 0.005, 1), '', 'Potencia prevista · P = n·Pa·Fs·Fu = '+R.n+'·'+f0(R.t.pa)+'·'+fx(R.t.fs)+'·'+fx(R.t.fu)+' = '+fx(R.P,1)+' W');
   say('i', near(i, R.I, 0.015, 0.05), '', 'Intensidad prevista · I = P/U = '+fx(R.I)+' A');
-  say('pia', g===R.In, '', 'Interruptor automático · la ITC-BT-25 fija '+R.In+' A para '+c.t);
-  const sok = SEC.includes(s) && s >= R.t.s && izOf(s) >= R.In && du(R.L, R.In, s) <= 3;
-  say('s', sok, '', 'Sección · '+(!SEC.includes(s) ? 'no es una sección normalizada' : s < R.t.s ? 'la mínima de la tabla 1 es '+fx(R.t.s,1)+' mm²' : izOf(s) < R.In ? 'Iz = '+fx(izOf(s))+' A es menor que el PIA de '+R.In+' A' : 'la caída de tensión sería '+fx(du(R.L,R.In,s))+' %, por encima del 3 %')+(R.smin?' (la mínima válida es '+fx(R.smin,1)+' mm²)':''));
-  if(sok && R.smin && s > R.smin) msg.push(['inf', lbl(c)+': '+fx(s,1)+' mm² es válida, aunque bastaría con '+fx(R.smin,1)+' mm².']);
+  // ITC-BT-25: si Ib supera el PIA de la tabla 1, también vale el calibre normalizado inmediato superior a Ib (Ib ≤ In ≤ Iz)
+  const alt = R.I > R.In ? PIAN.find(x => x >= R.I) : null, altOk = !!alt && g===alt && SEC.includes(s) && izOf(s) >= alt;
+  const In = altOk ? alt : R.In, smin = altOk ? SEC.find(x => x >= R.t.s && izOf(x) >= In && du(R.L, In, x) <= 3) || null : R.smin;
+  say('pia', g===R.In || altOk, '', 'Interruptor automático · la ITC-BT-25 fija '+R.In+' A para '+c.t+(alt ? '; como Ib = '+fx(R.I)+' A lo supera, también vale '+alt+' A si la sección lo admite (Ib ≤ In ≤ Iz)' : ''));
+  if(altOk) msg.push(['inf', lbl(c)+': PIA de '+alt+' A aceptado por el criterio Ib ≤ In ≤ Iz ('+fx(R.I)+' ≤ '+alt+' ≤ '+fx(izOf(s))+' A). La tabla 1 de la ITC-BT-25 fija '+R.In+' A.']);
+  const sok = SEC.includes(s) && s >= R.t.s && izOf(s) >= In && du(R.L, In, s) <= 3;
+  say('s', sok, '', 'Sección · '+(!SEC.includes(s) ? 'no es una sección normalizada' : s < R.t.s ? 'la mínima de la tabla 1 es '+fx(R.t.s,1)+' mm²' : izOf(s) < In ? 'Iz = '+fx(izOf(s))+' A es menor que el PIA de '+In+' A' : 'la caída de tensión sería '+fx(du(R.L,In,s))+' %, por encima del 3 %')+(smin?' (la mínima válida es '+fx(smin,1)+' mm²)':''));
+  if(sok && smin && s > smin) msg.push(['inf', lbl(c)+': '+fx(s,1)+' mm² es válida, aunque bastaría con '+fx(smin,1)+' mm².']);
   if(SEC.includes(s)) say('iz', near(iz, izOf(s), 0, 0.5), '', 'Intensidad admisible · para '+fx(s,1)+' mm² y método '+S.v.met+' '+S.v.ais+' la tabla da '+fx(izOf(s))+' A'); else out.iz = blank('iz') ? '' : 'err';
-  if(SEC.includes(s)) say('du', near(d, du(R.L,R.In,s), 0.02, 0.02), '', 'Caída de tensión · con la In del PIA y el punto más alejado: ΔU = 2·L·In/(γ·S·U)·100 = 200·'+fx(R.L,1)+'·'+R.In+'/('+fx(S.v.gamma,0)+'·'+fx(s,1)+'·230) = '+fx(du(R.L,R.In,s))+' %'); else out.du = blank('du') ? '' : 'err';
-  if(R.I > R.In && g===R.In) msg.push(['inf', lbl(c)+': la intensidad prevista ('+fx(R.I)+' A) supera los '+R.In+' A del PIA. Ocurre con los valores de la propia tabla 1; el calibre del PIA es el que fija la ITC.']);
+  if(SEC.includes(s)) say('du', near(d, du(R.L,In,s), 0.02, 0.02), '', 'Caída de tensión · con la In del PIA y el punto más alejado: ΔU = 2·L·In/(γ·S·U)·100 = 200·'+fx(R.L,1)+'·'+In+'/('+fx(S.v.gamma,0)+'·'+fx(s,1)+'·230) = '+fx(du(R.L,In,s))+' %'); else out.du = blank('du') ? '' : 'err';
+  if(R.I > R.In && g===R.In) msg.push(['inf', lbl(c)+': la intensidad prevista ('+fx(R.I)+' A) supera los '+R.In+' A del PIA. Ocurre con los valores de la propia tabla 1; el calibre del PIA es el que fija la ITC, aunque también se acepta el inmediato superior a la intensidad prevista si la sección lo admite.']);
   return {out, msg, n:Object.values(out).filter(x=>x==='err').length}; }
 const rowKeys = () => ['DI', ...orderedCirc().map(c=>c.id)];
 const FIELDS = {DI:['p','i','iga','s','iz','du'], C:['p','i','pia','s','iz','du']};
